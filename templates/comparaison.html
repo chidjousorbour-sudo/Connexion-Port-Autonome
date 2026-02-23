@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Comparer Bases</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+
+    <style>
+        #differencesTable td.separator,
+        #differencesTable th.separator {
+            border-left: 3px solid #0b3d91;
+        }
+
+        button:active {
+            animation: bounce 0.3s;
+        }
+
+        @keyframes bounce {
+            0% { transform: scale(1); }
+            30% { transform: scale(1.2); }
+            50% { transform: scale(0.9); }
+            70% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="p-4">
+
+<h2>Comparer des bases de données</h2>
+
+<form method="POST" action="{{ url_for('comparaison') }}">
+
+   
+    <div class="mb-0">
+        <select name="base1" class="form-select" required>
+            <option value="" disabled selected>La première base</option>
+            {% for b in bases %}
+                <option value="{{ b }}">{{ b }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    
+    <div class="text-center mb-3" style="font-weight:bold; font-size:1.2em;">
+        🆚
+    </div>
+
+
+    <div class="mb-0">
+        <select name="base2" class="form-select" required>
+            <option value="" disabled selected>La deuxième base</option>
+            {% for b in bases %}
+                <option value="{{ b }}">{{ b }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="mb-3">
+        <button type="submit" class="btn btn-primary">Comparer</button>
+    </div>
+
+</form>
+
+{% if notification %}
+<div class="alert alert-info mt-2">
+    {{ notification }}
+</div>
+{% endif %}
+
+{% if differences %}
+    {% for diff in differences %}
+        <h4 class="mt-4">Table: {{ diff.table }}</h4>
+        <table class="table table-bordered" id="differencesTable">
+            <thead class="table-light">
+                <tr>
+                    <th>Champ</th>
+                    <th>{{ request.form.base1 }}</th>
+                    <th>{{ request.form.base2 }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for champ in diff.champs %}
+                <tr>
+                    <td>{{ champ }}</td>
+                    <td>{{ diff.base1[champ] if diff.base1 and champ in diff.base1 else '' }}</td>
+                    <td>{{ diff.base2[champ] if diff.base2 and champ in diff.base2 else '' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endfor %}
+{% else %}
+
+{% endif %}
+
+<div class="mt-3 d-flex gap-2">
+    <button type="button" onclick="copyDifferences()" class="btn btn-success">📋 Copier</button>
+    <button type="button" onclick="notifyDifferences()" class="btn btn-warning">🔔 Notifier</button>
+    <a href="{{ url_for('index') }}" class="btn btn-link">⬅ Retour à l’accueil</a>
+</div>
+
+<script>
+function copyDifferences() {
+    const tables = document.querySelectorAll("table");
+    if (!tables.length) return;
+
+    let text = "";
+    tables.forEach(table => {
+        const tableName = table.previousElementSibling.innerText;
+        text += tableName + "\n";
+        for (let i = 1; i < table.rows.length; i++) { // skip header
+            const row = table.rows[i];
+            const cells = Array.from(row.cells).map(c => c.innerText);
+            text += cells.join("\t") + "\n";
+        }
+        text += "\n";
+    });
+    navigator.clipboard.writeText(text).then(() => alert("✅ Différences copiées dans le presse-papiers !"));
+}
+
+
+function notifyDifferences() {
+    const tables = document.querySelectorAll("table");
+    if (!tables.length) {
+        alert("❌ Aucune différence à notifier !");
+        return;
+    }
+
+    const differencesArray = [];
+
+    tables.forEach(table => {
+        const tableName = table.previousElementSibling.innerText;
+        for (let i = 1; i < table.rows.length; i++) { // skip header
+            const row = table.rows[i];
+            const cells = Array.from(row.cells).map(c => c.innerText);
+            differencesArray.push({
+                table: tableName,
+                champ: cells[0],
+                base1: cells[1],
+                base2: cells[2]
+            });
+        }
+    });
+
+    // --- ENVOYER AU SERVEUR SOUS FORME JSON ---
+    fetch("/notifier", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            differences: differencesArray,
+            base1: "{{ request.form.base1 }}",
+            base2: "{{ request.form.base2 }}"
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.status === "success") {
+            alert("✅ Notification envoyée !");
+        } else {
+            alert("❌ Erreur : " + data.message);
+        }
+    })
+    .catch(error => {
+        console.error(error);
+        alert("❌ Impossible d’envoyer la notification.");
+    });
+}
+</script>   
+
+</body>
+</html>
